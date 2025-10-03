@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pixel Farm Tycoon (Simple)</title>
+    <style>
+        /* Import Google Font - Inter for main text and a pixel font for game feel */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&family=Press+Start+2P&display=swap');
+
+        :root {
+            --color-grass: #8bc34a;
+            --color-tilled: #a1887f;
+            --color-money: #4caf50;
+            --color-sky: #81d4fa;
+            --color-dirt: #795548;
+            --color-wood: #bcaaa4;
+            --color-water: #4fc3f7;
+            --color-sun: #ffeb3b;
+            --color-danger: #f44336;
+            --color-text-light: #f1f8e9;
+            --color-text-dark: #333;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            background: linear-gradient(135deg, #e0f2f1, #b2dfdb);
+            color: var(--color-text-dark);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 10px;
+            box-sizing: border-box;
+        }
+
+        #app {
+            background-color: var(--color-text-light);
+            border: 8px solid var(--color-dirt);
+            border-radius: 16px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+            width: 100%;
+            max-width: 900px;
+            display: grid;
+            grid-template-rows: auto 1fr auto;
+            max-height: 98vh;
+            overflow: hidden;
+        }
+
+        header {
+            background-color: var(--color-dirt);
+            color: var(--color-text-light);
+            padding: 15px 20px;
+            border-bottom: 4px solid var(--color-wood);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        #title {
+            font-family: 'Press Start 2P', cursive;
+            font-size: 1.2rem;
+            text-shadow: 2px 2px #0000004d;
+        }
+
+        .status-bar {
+            display: flex;
+            gap: 15px;
+            font-family: 'Press Start 2P', cursive;
+            font-size: 0.7rem;
+        }
+
+        .status-item {
+            background-color: var(--color-wood);
+            padding: 8px 12px;
+            border-radius: 8px;
+            color: var(--color-text-dark);
+            box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.2);
+            display: flex;
+            align-items: center;
+        }
+
+        .status-item span {
+            margin-left: 5px;
+        }
+
+        main {
+            display: flex;
+            flex-direction: row;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        #gameArea {
+            flex-grow: 1;
+            padding: 20px;
+            background-color: var(--color-grass);
+            overflow-y: auto;
+            position: relative;
+        }
+        
+        /* Loading overlay removed, but keeping the space ready if needed for future features */
+
+        #farmGrid {
+            display: grid;
+            grid-template-columns: repeat(10, 1fr);
+            grid-template-rows: repeat(10, 1fr);
+            gap: 5px;
+            width: 100%;
+            aspect-ratio: 1 / 1; /* Ensures a square grid */
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        .tile {
+            aspect-ratio: 1 / 1;
+            background-color: var(--color-grass);
+            border: 2px solid var(--color-grass);
+            border-radius: 4px;
+            cursor: pointer;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 1.2rem;
+            transition: transform 0.1s, box-shadow 0.1s, background-color 0.3s;
+            position: relative;
+            box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.2);
+        }
+
+        .tile:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+        }
+
+        .tile.tilled {
+            background-color: var(--color-tilled);
+            border-color: var(--color-dirt);
+        }
+
+        .tile.seeded {
+            font-size: 1.5rem;
+            animation: pulse 1s infinite alternate;
+        }
+
+        .tile.ready {
+            background-color: #ffc107; /* Goldish for harvest */
+            border-color: #ff9800;
+            animation: bounce 0.5s;
+        }
+
+        .tile.dry {
+            opacity: 0.6;
+            background-color: #c5a59c; /* Lighter dry soil */
+        }
+
+        .water-icon {
+            position: absolute;
+            top: 2px;
+            right: 2px;
+            color: var(--color-water);
+            font-size: 0.6rem;
+        }
+
+        .progress-bar {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 5px;
+            background-color: rgba(0, 0, 0, 0.3);
+            border-bottom-left-radius: 4px;
+            border-bottom-right-radius: 4px;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background-color: var(--color-money);
+            transition: width 0.3s;
+        }
+
+        /* Sidebar for Tools and Shop */
+        #sidebar {
+            width: 280px;
+            background-color: var(--color-wood);
+            border-left: 4px solid var(--color-dirt);
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            overflow-y: auto;
+        }
+
+        h2 {
+            font-family: 'Press Start 2P', cursive;
+            font-size: 0.9rem;
+            color: var(--color-text-dark);
+            border-bottom: 2px solid var(--color-dirt);
+            padding-bottom: 5px;
+            margin-bottom: 10px;
+        }
+
+        .tool-selection, .shop-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .tool-btn, .shop-item button {
+            background-color: var(--color-dirt);
+            color: var(--color-text-light);
+            border: none;
+            padding: 10px 15px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-family: 'Inter', sans-serif;
+            font-weight: 700;
+            transition: background-color 0.1s, transform 0.1s;
+            box-shadow: 0 4px 0 var(--color-tilled);
+            flex-grow: 1;
+        }
+
+        .tool-btn:hover, .shop-item button:hover {
+            background-color: #6d4c41;
+        }
+
+        .tool-btn:active, .shop-item button:active {
+            transform: translateY(2px);
+            box-shadow: 0 2px 0 var(--color-tilled);
+        }
+
+        .tool-btn.active {
+            background-color: var(--color-money);
+            box-shadow: 0 4px 0 #388e3c;
+        }
+
+        .shop-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            border: 2px solid var(--color-dirt);
+            border-radius: 8px;
+            padding: 10px;
+            background-color: var(--color-text-light);
+            width: calc(50% - 15px);
+            box-sizing: border-box;
+        }
+
+        .shop-item h3 {
+            margin: 0 0 5px 0;
+            font-size: 1rem;
+        }
+
+        .shop-item p {
+            margin: 0 0 10px 0;
+            font-size: 0.8rem;
+        }
+
+        .shop-item button {
+            width: 100%;
+            margin-top: auto;
+        }
+
+        #inventoryList {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+
+        #inventoryList li {
+            padding: 5px 0;
+            border-bottom: 1px dashed var(--color-tilled);
+            display: flex;
+            justify-content: space-between;
+            font-family: 'Press Start 2P', cursive;
+            font-size: 0.7rem;
+        }
+
+        #inventoryList li:last-child {
+            border-bottom: none;
+        }
+
+        /* Footer / Action Bar */
+        footer {
+            background-color: var(--color-dirt);
+            padding: 10px 20px;
+            border-top: 4px solid var(--color-wood);
+            display: flex;
+            justify-content: center; /* Center content horizontally */
+            align-items: center;
+            gap: 20px;
+        }
+        
+        #newGameBtn {
+            background-color: var(--color-danger);
+            color: var(--color-text-light);
+            border: none;
+            padding: 8px 15px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-family: 'Press Start 2P', cursive;
+            font-size: 0.6rem;
+            box-shadow: 0 4px 0 #b71c1c;
+            transition: transform 0.1s, box-shadow 0.1s;
+        }
+
+        #newGameBtn:active {
+            transform: translateY(2px);
+            box-shadow: 0 2px 0 #b71c1c;
+        }
+
+
+        #nextDayBtn {
+            background-color: var(--color-sky);
+            color: var(--color-text-dark);
+            border: none;
+            padding: 12px 25px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-family: 'Press Start 2P', cursive;
+            font-size: 0.75rem;
+            box-shadow: 0 6px 0 #4dabf5;
+            transition: transform 0.1s, box-shadow 0.1s;
+        }
+
+        #nextDayBtn:hover {
+            background-color: #64b5f6;
+        }
+
+        #nextDayBtn:active {
+            transform: translateY(3px);
+            box-shadow: 0 3px 0 #4dabf5;
+        }
+
+        /* Responsive Design */
+        @media (max-width: 768px) {
+            #app {
+                grid-template-rows: auto 1fr auto auto;
+                max-width: 100%;
+            }
+
+            main {
+                flex-direction: column;
+                overflow-y: auto;
+            }
+
+            #sidebar {
+                width: 100%;
+                border-left: none;
+                border-top: 4px solid var(--color-dirt);
+                order: 3; /* Move sidebar below game area on mobile */
+                max-height: 400px;
+            }
+
+            #gameArea {
+                order: 1;
+                padding: 10px;
+            }
+
+            header {
+                flex-direction: column;
+                gap: 10px;
+                padding: 10px;
+            }
+
+            .status-bar {
+                justify-content: space-around;
+                width: 100%;
+            }
+
+            #title {
+                font-size: 1rem;
+            }
+
+            footer {
+                flex-direction: column;
+                gap: 10px;
+            }
+
+            #nextDayBtn {
+                width: 100%;
+            }
+        }
+
+        @keyframes pulse {
+            0% { opacity: 0.7; }
+            100% { opacity: 1; }
+        }
+
+        @keyframes bounce {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+    </style>
+    <!-- Simple JavaScript Game Logic (No Firebase) -->
+    <script>
+        // Constants and Game State
+        const STORAGE_KEY = 'pixelFarmGameData';
+        const GRID_SIZE = 10;
+        const INITIAL_MONEY = 150;
+        const INITIAL_SEEDS = { carrot: 3, wheat: 0, tomato: 0 };
+
+        const CROPS = {
+            carrot: {
+                emoji: '🥕',
+                name: 'Carrot',
+                growthTime: 3,
+                buyPrice: 10,
+                sellPrice: 35,
+                witherDay: 6,
+            },
+            wheat: {
+                emoji: '🌾',
+                name: 'Wheat',
+                growthTime: 5,
+                buyPrice: 20,
+                sellPrice: 60,
+                witherDay: 10,
+            },
+            tomato: {
+                emoji: '🍅',
+                name: 'Tomato',
+                growthTime: 7,
+                buyPrice: 30,
+                sellPrice: 100,
+                witherDay: 14,
+            }
+        };
+
+        const TOOLS = {
+            hoe: { name: 'Hoe', emoji: '⛏️', description: 'Tills the soil.' },
+            seed: { name: 'Seed', emoji: '🌱', description: 'Plants seeds.' },
+            water: { name: 'Water Can', emoji: '💧', description: 'Waters plants.' },
+            harvest: { name: 'Scythe', emoji: '🧺', description: 'Harvests mature crops.' }
+        };
+
+        let gameState = {}; // Will be populated by newGame or loadGame
+
+        // --- Game Persistence and State Management (using localStorage) ---
+
+        /** Resets the game state to default and saves it. */
+        function newGame() {
+            gameState = {
+                money: INITIAL_MONEY,
+                day: 1,
+                inventory: { seeds: { ...INITIAL_SEEDS } },
+                farmGrid: Array.from({ length: GRID_SIZE * GRID_SIZE }, () => ({
+                    state: 'empty', // 'empty' | 'tilled' | 'seeded' | 'ready'
+                    crop: null,
+                    daysGrown: 0,
+                    needsWater: false,
+                    withered: false,
+                })),
+                activeTool: 'hoe',
+            };
+            saveGame();
+            updateUI();
+            renderFarm();
+            showMessage("New game started!", 'success');
+        }
+
+        /** Loads state from localStorage. */
+        function loadGame() {
+            const storedState = localStorage.getItem(STORAGE_KEY);
+            if (storedState) {
+                try {
+                    const loadedState = JSON.parse(storedState);
+                    gameState = loadedState;
+                    updateUI();
+                    renderFarm();
+                    showMessage(`Game loaded successfully. Day ${gameState.day}!`, 'success');
+                } catch (e) {
+                    console.error("Error loading game state from localStorage:", e);
+                    newGame(); // Start new game on load error
+                }
+            } else {
+                newGame(); // Start new game if no state is found
+            }
+        }
+
+        /** Saves the current game state to localStorage. */
+        function saveGame() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(gameState));
+                console.log("Game state saved to localStorage.");
+            } catch (error) {
+                console.error("Error saving game state to localStorage:", error);
+            }
+        }
+
+        /**
+         * Handles interactions with a farm tile based on the active tool.
+         * @param {number} index - Index of the tile in the farmGrid array.
+         */
+        function handleClickTile(index) {
+            const tile = gameState.farmGrid[index];
+            const activeTool = gameState.activeTool;
+            let changesMade = false;
+
+            if (tile.withered) return; // Cannot interact with withered crops
+
+            switch (activeTool) {
+                case 'hoe':
+                    if (tile.state === 'empty') {
+                        tile.state = 'tilled';
+                        changesMade = true;
+                    }
+                    break;
+
+                case 'seed':
+                    if (tile.state === 'tilled') {
+                        const seedType = getActiveSeedType();
+                        if (seedType && gameState.inventory.seeds[seedType] > 0) {
+                            tile.state = 'seeded';
+                            tile.crop = seedType;
+                            tile.daysGrown = 0;
+                            tile.needsWater = true;
+                            gameState.inventory.seeds[seedType]--;
+                            changesMade = true;
+                        } else if (!seedType) {
+                            showMessage("Select a seed type in the shop/inventory section first!", 'danger');
+                        } else {
+                            showMessage(`You need more ${CROPS[seedType].name} seeds!`, 'danger');
+                        }
+                    } else if (tile.state === 'empty') {
+                        showMessage("Tile must be tilled first!", 'danger');
+                    }
+                    break;
+
+                case 'water':
+                    if (tile.state === 'seeded' && tile.needsWater) {
+                        tile.needsWater = false;
+                        changesMade = true;
+                        showMessage("Watered the crop!", 'success');
+                    }
+                    break;
+
+                case 'harvest':
+                    if (tile.state === 'ready') {
+                        const cropInfo = CROPS[tile.crop];
+                        gameState.money += cropInfo.sellPrice;
+                        tile.state = 'empty';
+                        tile.crop = null;
+                        tile.daysGrown = 0;
+                        tile.needsWater = false;
+                        changesMade = true;
+                        showMessage(`Harvested ${cropInfo.emoji} ${cropInfo.name} for $${cropInfo.sellPrice}!`, 'success');
+                    }
+                    break;
+            }
+
+            if (changesMade) {
+                renderFarm();
+                updateUI();
+                saveGame();
+            }
+        }
+
+        /** Advances the game by one day, applying growth, water, and wither checks. */
+        function advanceDay() {
+            gameState.day++;
+            let message = `Day ${gameState.day} started!`;
+
+            gameState.farmGrid.forEach(tile => {
+                if (tile.state === 'seeded' || tile.state === 'ready') {
+                    const cropInfo = CROPS[tile.crop];
+
+                    // 1. Wither Check
+                    if (tile.daysGrown >= cropInfo.witherDay) {
+                        tile.withered = true;
+                        tile.state = 'empty'; 
+                        tile.crop = null;
+                        message = `A ${cropInfo.name} withered and died!`;
+                        return;
+                    }
+
+                    // 2. Growth Check (Only grows if not ready AND has been watered)
+                    if (tile.state !== 'ready' && !tile.needsWater) {
+                        tile.daysGrown++;
+                        // Check if mature
+                        if (tile.daysGrown >= cropInfo.growthTime) {
+                            tile.state = 'ready';
+                            tile.daysGrown = cropInfo.growthTime; // Lock daysGrown at max
+                        }
+                    } else if (tile.needsWater && tile.state !== 'ready') {
+                         message = "Some crops were not watered and did not grow today.";
+                    }
+
+                    // 3. Set needsWater for the *next* day
+                    tile.needsWater = true;
+
+                } else if (tile.state === 'tilled') {
+                    // Tilled soil has a chance to revert to empty (erosion)
+                    if (Math.random() < 0.1) {
+                        tile.state = 'empty';
+                    }
+                }
+            });
+
+            // Re-render, update UI, and save
+            renderFarm();
+            updateUI();
+            saveGame();
+
+            showMessage(message);
+        }
+
+        /** Buys seeds from the shop. */
+        function buySeed(cropKey) {
+            const cropInfo = CROPS[cropKey];
+            if (gameState.money >= cropInfo.buyPrice) {
+                gameState.money -= cropInfo.buyPrice;
+                gameState.inventory.seeds[cropKey] = (gameState.inventory.seeds[cropKey] || 0) + 1;
+                updateUI();
+                saveGame();
+                showMessage(`Bought one ${cropInfo.emoji} ${cropInfo.name} seed for $${cropInfo.buyPrice}.`, 'success');
+            } else {
+                showMessage(`Not enough money! Need $${cropInfo.buyPrice}.`, 'danger');
+            }
+        }
+
+        /** Sets the active tool, including selecting a seed if the 'seed' tool is active. */
+        function setActiveTool(toolKey) {
+            if (toolKey === 'seed') {
+                // If switching to seed tool, default to the first seed type we have
+                const availableSeed = Object.keys(gameState.inventory.seeds).find(s => gameState.inventory.seeds[s] > 0);
+                gameState.activeTool = availableSeed ? availableSeed : 'hoe'; // Fallback to hoe if no seeds
+                if (!availableSeed) {
+                    showMessage("You don't have any seeds to plant! Buy some first.", 'danger');
+                    gameState.activeTool = 'hoe';
+                }
+            } else {
+                gameState.activeTool = toolKey;
+            }
+            updateToolButtons();
+            updateUI();
+        }
+
+        /** If the active tool is a seed, returns the type. */
+        function getActiveSeedType() {
+            const activeTool = gameState.activeTool;
+            // Check if the active tool is actually a seed type (carrot, wheat, tomato)
+            if (CROPS[activeTool]) {
+                return activeTool;
+            }
+            return null;
+        }
+
+        // --- UI Rendering ---
+
+        /** Renders the farm grid dynamically. */
+        function renderFarm() {
+            const grid = document.getElementById('farmGrid');
+            grid.innerHTML = ''; // Clear existing tiles
+
+            gameState.farmGrid.forEach((tile, index) => {
+                const tileDiv = document.createElement('div');
+                tileDiv.classList.add('tile');
+                tileDiv.classList.add(tile.state);
+
+                if (tile.state === 'seeded' && tile.needsWater) {
+                    tileDiv.classList.add('dry');
+                }
+
+                if (tile.withered) {
+                    tileDiv.textContent = '💀'; // Withered icon
+                } else if (tile.crop && CROPS[tile.crop]) {
+                    tileDiv.textContent = CROPS[tile.crop].emoji;
+                } else if (tile.state === 'tilled') {
+                    tileDiv.textContent = ''; // Tilled soil, no emoji
+                } else {
+                    tileDiv.textContent = ''; // Empty grass
+                }
+
+                // Add progress bar for growing crops
+                if (tile.state === 'seeded') {
+                    const cropInfo = CROPS[tile.crop];
+                    const progress = (tile.daysGrown / cropInfo.growthTime) * 100;
+                    const progressBar = document.createElement('div');
+                    progressBar.classList.add('progress-bar');
+                    const progressFill = document.createElement('div');
+                    progressFill.classList.add('progress-fill');
+                    progressFill.style.width = `${progress}%`;
+                    progressBar.appendChild(progressFill);
+                    tileDiv.appendChild(progressBar);
+                }
+
+                // Add water icon if needed
+                if (tile.needsWater && (tile.state === 'seeded' || tile.state === 'ready')) {
+                    const waterIcon = document.createElement('span');
+                    waterIcon.classList.add('water-icon');
+                    waterIcon.textContent = '💧';
+                    tileDiv.appendChild(waterIcon);
+                }
+
+
+                tileDiv.addEventListener('click', () => handleClickTile(index));
+                grid.appendChild(tileDiv);
+            });
+        }
+
+        /** Updates the dashboard (money, day, inventory) and tool buttons. */
+        function updateUI() {
+            // Dashboard
+            document.getElementById('moneyStatus').textContent = `$${gameState.money}`;
+            document.getElementById('dayStatus').textContent = gameState.day;
+
+            // Inventory
+            const inventoryList = document.getElementById('inventoryList');
+            inventoryList.innerHTML = '';
+            Object.entries(gameState.inventory.seeds).forEach(([seedKey, count]) => {
+                const li = document.createElement('li');
+                li.innerHTML = `${CROPS[seedKey].emoji} ${CROPS[seedKey].name} Seeds: <span>x${count}</span>`;
+                inventoryList.appendChild(li);
+            });
+
+            // Tool Buttons
+            updateToolButtons();
+        }
+
+        /** Specifically updates the visual state of the tool selection buttons. */
+        function updateToolButtons() {
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                const toolKey = btn.dataset.tool;
+                btn.classList.remove('active');
+
+                // Logic for selecting a specific seed for planting
+                if (toolKey === 'seed') {
+                    // If the active tool is one of the seed types, highlight the seed tool button
+                    if (getActiveSeedType()) {
+                        btn.classList.add('active');
+                        // Update the seed button text to show the active seed type
+                        btn.textContent = `${CROPS[gameState.activeTool].emoji} PLANT`;
+                    } else {
+                        btn.textContent = `${TOOLS.seed.emoji} SEED`;
+                    }
+                } else if (toolKey === gameState.activeTool) {
+                    btn.classList.add('active');
+                }
+            });
+        }
+
+        /** Displays a temporary message in the status bar. */
+        function showMessage(text, type = 'success') {
+            const statusMessage = document.getElementById('statusMessage');
+            // Remove previous color style to apply new one via JS
+            statusMessage.style.backgroundColor = ''; 
+            statusMessage.textContent = text;
+            statusMessage.style.backgroundColor = type === 'danger' ? 'var(--color-danger)' : '#2196f3';
+            statusMessage.style.color = 'white';
+
+            clearTimeout(statusMessage.timer);
+            statusMessage.timer = setTimeout(() => {
+                statusMessage.textContent = '';
+                statusMessage.style.backgroundColor = 'transparent';
+            }, 3000);
+        }
+
+        // --- Event Listeners and Initialization ---
+
+        window.onload = function() {
+            // Load game state from localStorage or start a new game
+            loadGame();
+
+            // Set up main event listeners
+            document.getElementById('nextDayBtn').addEventListener('click', advanceDay);
+            document.getElementById('newGameBtn').addEventListener('click', () => {
+                // Use a simple prompt/confirm equivalent for confirmation
+                const confirmation = document.createElement('div');
+                confirmation.style.cssText = 'position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 200; display: flex; justify-content: center; align-items: center;';
+                
+                const box = document.createElement('div');
+                box.style.cssText = 'background: white; padding: 25px; border-radius: 12px; font-family: "Inter", sans-serif; text-align: center; box-shadow: 0 5px 15px rgba(0,0,0,0.5);';
+                box.innerHTML = `
+                    <h3 style="margin-top:0;">Are you sure?</h3>
+                    <p>Starting a new game will erase your current progress.</p>
+                    <button id="confirmNew" style="background: var(--color-danger); color: white; border: none; padding: 10px 20px; border-radius: 6px; margin-right: 10px; cursor: pointer;">Yes, Start New</button>
+                    <button id="cancelNew" style="background: var(--color-dirt); color: white; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer;">Cancel</button>
+                `;
+
+                confirmation.appendChild(box);
+                document.body.appendChild(confirmation);
+
+                document.getElementById('confirmNew').onclick = () => {
+                    newGame();
+                    document.body.removeChild(confirmation);
+                };
+                document.getElementById('cancelNew').onclick = () => {
+                    document.body.removeChild(confirmation);
+                };
+            });
+
+
+            document.getElementById('toolSelection').addEventListener('click', (event) => {
+                if (event.target.classList.contains('tool-btn')) {
+                    const toolKey = event.target.dataset.tool;
+                    setActiveTool(toolKey);
+                }
+            });
+
+            // Shop listener
+            document.getElementById('shopList').addEventListener('click', (event) => {
+                const buyBtn = event.target.closest('button[data-buy-seed]');
+                if (buyBtn) {
+                    buySeed(buyBtn.dataset.buySeed);
+                }
+            });
+
+            // Initial UI setup for shop items
+            const shopList = document.getElementById('shopList');
+            shopList.innerHTML = '';
+            Object.entries(CROPS).forEach(([key, crop]) => {
+                const shopItem = document.createElement('div');
+                shopItem.classList.add('shop-item');
+                shopItem.innerHTML = `
+                    <h3>${crop.emoji} ${crop.name}</h3>
+                    <p>Growth: ${crop.growthTime} Days</p>
+                    <p>Sell: $${crop.sellPrice}</p>
+                    <button data-buy-seed="${key}">Buy Seed ($${crop.buyPrice})</button>
+                `;
+                shopList.appendChild(shopItem);
+            });
+        };
+    </script>
+</head>
+<body>
+    <div id="app">
+        <!-- HEADER / STATUS -->
+        <header>
+            <div id="title">Pixel Farm Tycoon (Simple)</div>
+            <div class="status-bar">
+                <div class="status-item">💰 <span id="moneyStatus">$150</span></div>
+                <div class="status-item">☀️ Day <span id="dayStatus">1</span></div>
+            </div>
+        </header>
+
+        <!-- MAIN CONTENT AREA -->
+        <main>
+            <!-- GAME BOARD -->
+            <div id="gameArea">
+                <div id="farmGrid">
+                    <!-- Tiles will be rendered here by JavaScript -->
+                </div>
+            </div>
+
+            <!-- SIDEBAR (Tools, Inventory, Shop) -->
+            <div id="sidebar">
+                <!-- TOOL SELECTION -->
+                <section>
+                    <h2>Tools & Actions</h2>
+                    <div class="tool-selection" id="toolSelection">
+                        <!-- Hoe and other permanent tools -->
+                        <button class="tool-btn active" data-tool="hoe">⛏️ HOE</button>
+                        <button class="tool-btn" data-tool="seed">🌱 SEED</button>
+                        <button class="tool-btn" data-tool="water">💧 WATER</button>
+                        <button class="tool-btn" data-tool="harvest">🧺 HARVEST</button>
+                    </div>
+                </section>
+
+                <!-- INVENTORY -->
+                <section>
+                    <h2>Inventory (Seeds)</h2>
+                    <ul id="inventoryList">
+                        <!-- Inventory list updated by JS -->
+                    </ul>
+                </section>
+
+                <!-- SHOP -->
+                <section>
+                    <h2>The Seed Shop</h2>
+                    <div class="shop-list" id="shopList">
+                        <!-- Shop items rendered by JS -->
+                    </div>
+                </section>
+            </div>
+        </main>
+
+        <!-- FOOTER / CONTROLS -->
+        <footer>
+            <button id="newGameBtn">START NEW GAME</button>
+            <div id="statusMessage" style="transition: all 0.5s; font-family: 'Press Start 2P', cursive; font-size: 0.6rem; padding: 5px 10px; border-radius: 6px;"></div>
+            <button id="nextDayBtn">NEXT DAY ➡️</button>
+        </footer>
+    </div>
+</body>
+</html>
