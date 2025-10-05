@@ -20,6 +20,9 @@
             --color-danger: #f44336;
             --color-text-light: #f1f8e9;
             --color-text-dark: #333;
+            --color-energy-low: #f44336;
+            --color-energy-high: #4caf50;
+            --color-energy-bg: #ccc;
         }
 
         body {
@@ -80,10 +83,42 @@
             box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.2);
             display: flex;
             align-items: center;
+            white-space: nowrap;
         }
 
         .status-item span {
             margin-left: 5px;
+        }
+
+        /* Energy Bar Styles */
+        #energyStatus {
+            padding: 4px 12px 4px 12px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+        
+        #energyBarContainer {
+            width: 100%;
+            height: 8px;
+            background-color: var(--color-energy-bg);
+            border-radius: 4px;
+            margin-top: 2px;
+            overflow: hidden;
+        }
+
+        #energyFill {
+            height: 100%;
+            background-color: var(--color-energy-high);
+            transition: width 0.3s, background-color 0.3s;
+        }
+        /* End Energy Bar Styles */
+
+
+        /* Specific styles for the weather icon */
+        #weatherStatus {
+            transition: background-color 0.5s;
         }
 
         main {
@@ -101,8 +136,6 @@
             position: relative;
         }
         
-        /* Loading overlay removed, but keeping the space ready if needed for future features */
-
         #farmGrid {
             display: grid;
             grid-template-columns: repeat(10, 1fr);
@@ -155,6 +188,11 @@
             background-color: #c5a59c; /* Lighter dry soil */
         }
 
+        .tile.withered {
+            background-color: #5c5c5c !important; /* Dead gray/brown */
+            color: #222 !important;
+        }
+
         .water-icon {
             position: absolute;
             top: 2px;
@@ -200,6 +238,17 @@
             padding-bottom: 5px;
             margin-bottom: 10px;
         }
+        
+        /* Guide specific styling */
+        .guide-step {
+            font-size: 0.85rem;
+            margin-bottom: 10px;
+            padding: 8px;
+            background-color: rgba(255, 255, 255, 0.3);
+            border-radius: 6px;
+            line-height: 1.4;
+        }
+
 
         .tool-selection, .shop-list {
             display: flex;
@@ -234,6 +283,13 @@
             background-color: var(--color-money);
             box-shadow: 0 4px 0 #388e3c;
         }
+        
+        .tool-btn[disabled] {
+            background-color: #8D99AE;
+            box-shadow: none;
+            cursor: default;
+        }
+
 
         .shop-item {
             display: flex;
@@ -245,6 +301,12 @@
             background-color: var(--color-text-light);
             width: calc(50% - 15px);
             box-sizing: border-box;
+            text-align: center;
+        }
+        
+        /* Ensure tool upgrades take up full width for better display */
+        .shop-item.upgrade-item {
+            width: 100%;
         }
 
         .shop-item h3 {
@@ -255,11 +317,18 @@
         .shop-item p {
             margin: 0 0 10px 0;
             font-size: 0.8rem;
+            min-height: 40px; /* Ensure consistent size */
         }
 
         .shop-item button {
             width: 100%;
             margin-top: auto;
+        }
+        
+        .shop-item button[disabled] {
+            background-color: #8D99AE;
+            box-shadow: none;
+            cursor: default;
         }
 
         #inventoryList {
@@ -400,7 +469,18 @@
         const STORAGE_KEY = 'pixelFarmGameData';
         const GRID_SIZE = 10;
         const INITIAL_MONEY = 150;
-        const INITIAL_SEEDS = { carrot: 3, wheat: 0, tomato: 0 };
+        const INITIAL_SEEDS = { carrot: 3, wheat: 0, tomato: 0, corn: 0 };
+        
+        // ENERGY SYSTEM CONSTANTS
+        const MAX_ENERGY = 100;
+        const ENERGY_COST = 10; // Energy cost for one successful action (tilling, planting, watering, harvesting)
+
+
+        const WEATHER_TYPES = {
+            sunny: { emoji: '☀️', name: 'Sunny', color: '#ffeb3b' },
+            rainy: { emoji: '🌧️', name: 'Rainy', color: '#8d99ae' },
+            drought: { emoji: '🔥', name: 'Drought', color: '#f57c00' }
+        };
 
         const CROPS = {
             carrot: {
@@ -426,15 +506,28 @@
                 buyPrice: 30,
                 sellPrice: 100,
                 witherDay: 14,
+            },
+            corn: {
+                emoji: '🌽',
+                name: 'Corn',
+                growthTime: 8,
+                buyPrice: 40,
+                sellPrice: 150,
+                witherDay: 16,
             }
         };
 
         const TOOLS = {
             hoe: { name: 'Hoe', emoji: '⛏️', description: 'Tills the soil.' },
-            seed: { name: 'Seed', emoji: '🌱', description: 'Plants seeds.' },
             water: { name: 'Water Can', emoji: '💧', description: 'Waters plants.' },
             harvest: { name: 'Scythe', emoji: '🧺', description: 'Harvests mature crops.' }
         };
+        
+        const UPGRADES = {
+            hoe: { name: 'Super Hoe', emoji: '🛠️', price: 500, description: 'Tills a 3x3 area.' },
+            water: { name: 'Sprinkler System', emoji: '🚿', price: 750, description: 'Waters a 3x3 area.' }
+        };
+
 
         let gameState = {}; // Will be populated by newGame or loadGame
 
@@ -445,6 +538,7 @@
             gameState = {
                 money: INITIAL_MONEY,
                 day: 1,
+                energy: MAX_ENERGY, // Initialize energy
                 inventory: { seeds: { ...INITIAL_SEEDS } },
                 farmGrid: Array.from({ length: GRID_SIZE * GRID_SIZE }, () => ({
                     state: 'empty', // 'empty' | 'tilled' | 'seeded' | 'ready'
@@ -454,6 +548,11 @@
                     withered: false,
                 })),
                 activeTool: 'hoe',
+                weather: 'sunny', 
+                upgrades: {
+                    hoe: false,
+                    water: false,
+                },
             };
             saveGame();
             updateUI();
@@ -467,6 +566,18 @@
             if (storedState) {
                 try {
                     const loadedState = JSON.parse(storedState);
+                    // Ensure new properties exist for older save files
+                    loadedState.upgrades = loadedState.upgrades || { hoe: false, water: false };
+                    loadedState.weather = loadedState.weather || 'sunny';
+                    loadedState.energy = loadedState.energy !== undefined ? loadedState.energy : MAX_ENERGY; // Backwards compatibility for energy
+                    
+                    // Add new crop if missing from old inventory
+                    Object.keys(CROPS).forEach(key => {
+                        if (typeof loadedState.inventory.seeds[key] === 'undefined') {
+                            loadedState.inventory.seeds[key] = INITIAL_SEEDS[key] || 0;
+                        }
+                    });
+
                     gameState = loadedState;
                     updateUI();
                     renderFarm();
@@ -489,6 +600,72 @@
                 console.error("Error saving game state to localStorage:", error);
             }
         }
+        
+        // --- Game Logic Helpers (for 3x3 upgrades) ---
+
+        /** Helper function to get surrounding indices (3x3 area) */
+        function getNeighborIndices(index) {
+            const row = Math.floor(index / GRID_SIZE);
+            const col = index % GRID_SIZE;
+            const neighbors = [];
+
+            for (let r = row - 1; r <= row + 1; r++) {
+                for (let c = col - 1; c <= col + 1; c++) {
+                    if (r >= 0 && r < GRID_SIZE && c >= 0 && c < GRID_SIZE) {
+                        const neighborIndex = r * GRID_SIZE + c;
+                        neighbors.push(neighborIndex);
+                    }
+                }
+            }
+            return neighbors;
+        }
+
+        /** Apply hoe action (single or 3x3) */
+        function applyHoe(index) {
+            let indicesToTill = [index];
+            if (gameState.upgrades.hoe) {
+                indicesToTill = getNeighborIndices(index);
+            }
+
+            let changes = false;
+            indicesToTill.forEach(i => {
+                const tile = gameState.farmGrid[i];
+                if (tile.state === 'empty' || tile.state === 'withered') {
+                    tile.state = 'tilled';
+                    tile.withered = false; // Hoe clears withered crops
+                    changes = true;
+                }
+            });
+            if (changes && gameState.upgrades.hoe) {
+                showMessage("Super Hoe tilled a 3x3 area!", 'success');
+            }
+            return changes;
+        }
+
+        /** Apply water action (single or 3x3) */
+        function applyWater(index) {
+            let indicesToWater = [index];
+            if (gameState.upgrades.water) {
+                indicesToWater = getNeighborIndices(index);
+            }
+            
+            let changes = false;
+            indicesToWater.forEach(i => {
+                const tile = gameState.farmGrid[i];
+                if ((tile.state === 'seeded' || tile.state === 'ready') && tile.needsWater && !tile.withered) {
+                    tile.needsWater = false;
+                    changes = true;
+                }
+            });
+            
+            if (changes && gameState.upgrades.water) {
+                showMessage("Sprinkler waters surrounding crops!", 'success');
+            } else if (changes) {
+                showMessage("Watered the crop!", 'success');
+            }
+            return changes;
+        }
+
 
         /**
          * Handles interactions with a farm tile based on the active tool.
@@ -498,60 +675,74 @@
             const tile = gameState.farmGrid[index];
             const activeTool = gameState.activeTool;
             let changesMade = false;
-
-            if (tile.withered) return; // Cannot interact with withered crops
-
-            switch (activeTool) {
-                case 'hoe':
-                    if (tile.state === 'empty') {
-                        tile.state = 'tilled';
-                        changesMade = true;
-                    }
-                    break;
-
-                case 'seed':
-                    if (tile.state === 'tilled') {
-                        const seedType = getActiveSeedType();
-                        if (seedType && gameState.inventory.seeds[seedType] > 0) {
-                            tile.state = 'seeded';
-                            tile.crop = seedType;
-                            tile.daysGrown = 0;
-                            tile.needsWater = true;
-                            gameState.inventory.seeds[seedType]--;
-                            changesMade = true;
-                        } else if (!seedType) {
-                            showMessage("Select a seed type in the shop/inventory section first!", 'danger');
-                        } else {
-                            showMessage(`You need more ${CROPS[seedType].name} seeds!`, 'danger');
-                        }
-                    } else if (tile.state === 'empty') {
-                        showMessage("Tile must be tilled first!", 'danger');
-                    }
-                    break;
-
-                case 'water':
-                    if (tile.state === 'seeded' && tile.needsWater) {
-                        tile.needsWater = false;
-                        changesMade = true;
-                        showMessage("Watered the crop!", 'success');
-                    }
-                    break;
-
-                case 'harvest':
-                    if (tile.state === 'ready') {
-                        const cropInfo = CROPS[tile.crop];
-                        gameState.money += cropInfo.sellPrice;
-                        tile.state = 'empty';
-                        tile.crop = null;
-                        tile.daysGrown = 0;
-                        tile.needsWater = false;
-                        changesMade = true;
-                        showMessage(`Harvested ${cropInfo.emoji} ${cropInfo.name} for $${cropInfo.sellPrice}!`, 'success');
-                    }
-                    break;
+            
+            // Check for energy BEFORE doing any action logic
+            if (gameState.energy < ENERGY_COST) {
+                showMessage("You are too tired! Your energy is depleted.", 'danger');
+                return;
             }
 
+            if (tile.withered && activeTool !== 'hoe') {
+                showMessage("This crop is withered. Use the Hoe to clear it.", 'danger');
+                return;
+            }
+            
+            // --- 1. Planting Action (Handles all seed keys: 'carrot', 'wheat', etc.) ---
+            const cropToPlant = CROPS[activeTool]; 
+            if (cropToPlant) {
+                if (tile.state === 'tilled') {
+                    if (gameState.inventory.seeds[activeTool] > 0) {
+                        tile.state = 'seeded';
+                        tile.crop = activeTool;
+                        tile.daysGrown = 0;
+                        tile.needsWater = true;
+                        gameState.inventory.seeds[activeTool]--;
+                        changesMade = true;
+                        showMessage(`Planted ${cropToPlant.emoji} ${cropToPlant.name}!`, 'success');
+                    } else {
+                        showMessage(`You need more ${cropToPlant.name} seeds!`, 'danger');
+                    }
+                } else if (tile.state === 'empty') {
+                    showMessage("Tile must be tilled first!", 'danger');
+                }
+            } 
+            
+            // --- 2. Tool Actions (Handles 'hoe', 'water', 'harvest') ---
+            else {
+                 switch (activeTool) {
+                    case 'hoe':
+                        // Hoe can now clear withered crops too
+                        changesMade = applyHoe(index);
+                        break;
+    
+                    case 'water':
+                        changesMade = applyWater(index);
+                        break;
+    
+                    case 'harvest':
+                        if (tile.state === 'ready') {
+                            const cropInfo = CROPS[tile.crop];
+                            gameState.money += cropInfo.sellPrice;
+                            tile.state = 'empty';
+                            tile.crop = null;
+                            tile.daysGrown = 0;
+                            tile.needsWater = false;
+                            changesMade = true;
+                            showMessage(`Harvested ${cropInfo.emoji} ${cropInfo.name} for $${cropInfo.sellPrice}!`, 'success');
+                        } else {
+                            showMessage("Nothing is ready to harvest yet.", 'danger');
+                        }
+                        break;
+                }
+            }
+            // --- End Tool Actions ---
+
+
             if (changesMade) {
+                // Deduct energy only for successful actions
+                gameState.energy -= ENERGY_COST;
+                if (gameState.energy < 0) gameState.energy = 0; // Prevent negative energy
+
                 renderFarm();
                 updateUI();
                 saveGame();
@@ -561,22 +752,51 @@
         /** Advances the game by one day, applying growth, water, and wither checks. */
         function advanceDay() {
             gameState.day++;
-            let message = `Day ${gameState.day} started!`;
+            gameState.energy = MAX_ENERGY; // Energy is reset daily!
+            let message = `Day ${gameState.day} started! You feel rested.`;
 
+            // 1. Generate new weather (10% rain, 10% drought, 80% sunny)
+            const rand = Math.random();
+            if (rand < 0.1) {
+                gameState.weather = 'rainy';
+            } else if (rand < 0.2) {
+                gameState.weather = 'drought';
+            } else {
+                gameState.weather = 'sunny';
+            }
+            
+            message += ` Weather: ${WEATHER_TYPES[gameState.weather].name}.`;
+            
+            // 2. Auto-water if rainy
+            if (gameState.weather === 'rainy') {
+                gameState.farmGrid.forEach(tile => tile.needsWater = false);
+                message += " All crops were watered by the rain!";
+            }
+
+            // 3. Process each tile
             gameState.farmGrid.forEach(tile => {
+                if (tile.withered) return; 
+                
                 if (tile.state === 'seeded' || tile.state === 'ready') {
                     const cropInfo = CROPS[tile.crop];
 
-                    // 1. Wither Check
+                    // Wither Check
                     if (tile.daysGrown >= cropInfo.witherDay) {
                         tile.withered = true;
-                        tile.state = 'empty'; 
-                        tile.crop = null;
+                        tile.state = 'withered'; // Use new withered state for rendering
                         message = `A ${cropInfo.name} withered and died!`;
                         return;
                     }
+                    
+                    // Drought Check: If it's a drought and the crop is dry, it has a chance to wither early.
+                    if (gameState.weather === 'drought' && tile.needsWater && Math.random() < 0.2) {
+                        tile.withered = true;
+                        tile.state = 'withered';
+                        message = `The severe drought withered your ${cropInfo.name}!`;
+                        return; 
+                    }
 
-                    // 2. Growth Check (Only grows if not ready AND has been watered)
+                    // Growth Check (Only grows if not ready AND has been watered)
                     if (tile.state !== 'ready' && !tile.needsWater) {
                         tile.daysGrown++;
                         // Check if mature
@@ -584,12 +804,21 @@
                             tile.state = 'ready';
                             tile.daysGrown = cropInfo.growthTime; // Lock daysGrown at max
                         }
-                    } else if (tile.needsWater && tile.state !== 'ready') {
-                         message = "Some crops were not watered and did not grow today.";
+                    } else if (tile.needsWater && tile.state !== 'ready' && gameState.weather !== 'rainy') {
+                         // Only show this general message if we haven't already shown a specific weather message
+                         if (!message.includes("Some crops were not watered")) {
+                            message += " Some crops were not watered and did not grow today.";
+                         }
                     }
 
-                    // 3. Set needsWater for the *next* day
+                    // Set needsWater for the *next* day
                     tile.needsWater = true;
+
+                    // Drought effect: If it's a drought, crops might need water immediately after being watered
+                    if (gameState.weather === 'drought') {
+                        // 50% chance to need water immediately even after watering/rain
+                        if (Math.random() < 0.5) tile.needsWater = true;
+                    }
 
                 } else if (tile.state === 'tilled') {
                     // Tilled soil has a chance to revert to empty (erosion)
@@ -620,32 +849,43 @@
                 showMessage(`Not enough money! Need $${cropInfo.buyPrice}.`, 'danger');
             }
         }
-
-        /** Sets the active tool, including selecting a seed if the 'seed' tool is active. */
-        function setActiveTool(toolKey) {
-            if (toolKey === 'seed') {
-                // If switching to seed tool, default to the first seed type we have
-                const availableSeed = Object.keys(gameState.inventory.seeds).find(s => gameState.inventory.seeds[s] > 0);
-                gameState.activeTool = availableSeed ? availableSeed : 'hoe'; // Fallback to hoe if no seeds
-                if (!availableSeed) {
-                    showMessage("You don't have any seeds to plant! Buy some first.", 'danger');
-                    gameState.activeTool = 'hoe';
-                }
-            } else {
-                gameState.activeTool = toolKey;
+        
+        /** Buys tool upgrades from the shop. */
+        function buyUpgrade(upgradeKey) {
+            const upgradeInfo = UPGRADES[upgradeKey];
+            if (gameState.upgrades[upgradeKey]) {
+                showMessage(`${upgradeInfo.name} already purchased!`, 'danger');
+                return;
             }
-            updateToolButtons();
-            updateUI();
+
+            if (gameState.money >= upgradeInfo.price) {
+                gameState.money -= upgradeInfo.price;
+                gameState.upgrades[upgradeKey] = true;
+                updateUI();
+                saveGame();
+                showMessage(`Purchased ${upgradeInfo.emoji} ${upgradeInfo.name}!`, 'success');
+                renderShop(); // Re-render shop to disable button
+            } else {
+                showMessage(`Not enough money! Need $${upgradeInfo.price}.`, 'danger');
+            }
         }
 
-        /** If the active tool is a seed, returns the type. */
-        function getActiveSeedType() {
-            const activeTool = gameState.activeTool;
-            // Check if the active tool is actually a seed type (carrot, wheat, tomato)
-            if (CROPS[activeTool]) {
-                return activeTool;
+
+        /** Sets the active tool, or if selecting a seed, checks if seeds are available. */
+        function setActiveTool(toolKey) {
+            // If selecting a seed, check if the player actually has it.
+            if (CROPS[toolKey]) {
+                 if (gameState.inventory.seeds[toolKey] === 0) {
+                     showMessage(`You don't have any ${CROPS[toolKey].name} seeds!`, 'danger');
+                     return; // Do not switch tool if no seeds
+                 }
             }
-            return null;
+            
+            // Set the active tool
+            gameState.activeTool = toolKey;
+            
+            updateToolButtons();
+            updateUI();
         }
 
         // --- UI Rendering ---
@@ -660,12 +900,16 @@
                 tileDiv.classList.add('tile');
                 tileDiv.classList.add(tile.state);
 
-                if (tile.state === 'seeded' && tile.needsWater) {
+                // Add withered class for visual style override
+                if (tile.withered) {
+                    tileDiv.classList.add('withered');
+                    tileDiv.textContent = '💀'; // Withered icon
+                } else if (tile.state === 'seeded' && tile.needsWater && gameState.weather !== 'rainy') {
                     tileDiv.classList.add('dry');
                 }
 
                 if (tile.withered) {
-                    tileDiv.textContent = '💀'; // Withered icon
+                    tileDiv.textContent = '💀';
                 } else if (tile.crop && CROPS[tile.crop]) {
                     tileDiv.textContent = CROPS[tile.crop].emoji;
                 } else if (tile.state === 'tilled') {
@@ -687,8 +931,8 @@
                     tileDiv.appendChild(progressBar);
                 }
 
-                // Add water icon if needed
-                if (tile.needsWater && (tile.state === 'seeded' || tile.state === 'ready')) {
+                // Add water icon if needed and not withered
+                if (tile.needsWater && (tile.state === 'seeded' || tile.state === 'ready') && !tile.withered) {
                     const waterIcon = document.createElement('span');
                     waterIcon.classList.add('water-icon');
                     waterIcon.textContent = '💧';
@@ -701,20 +945,94 @@
             });
         }
 
-        /** Updates the dashboard (money, day, inventory) and tool buttons. */
+        /** Renders all shop components (seeds and upgrades). */
+        function renderShop() {
+            const shopList = document.getElementById('shopList');
+            shopList.innerHTML = '';
+            
+            // 1. Seed Shop Items
+            Object.entries(CROPS).forEach(([key, crop]) => {
+                const shopItem = document.createElement('div');
+                shopItem.classList.add('shop-item');
+                shopItem.innerHTML = `
+                    <h3>${crop.emoji} ${crop.name}</h3>
+                    <p>Growth: ${crop.growthTime} Days | Sell: $${crop.sellPrice}</p>
+                    <button data-buy-seed="${key}">Buy Seed ($${crop.buyPrice})</button>
+                `;
+                shopList.appendChild(shopItem);
+            });
+            
+            // 2. Tool Upgrades Title
+            const upgradeTitle = document.createElement('h2');
+            upgradeTitle.textContent = 'Tool Upgrades';
+            upgradeTitle.style.width = '100%';
+            upgradeTitle.style.marginTop = '20px';
+            upgradeTitle.style.marginBottom = '10px';
+            upgradeTitle.style.textAlign = 'left';
+            upgradeTitle.style.borderBottom = '2px solid var(--color-dirt)';
+            shopList.appendChild(upgradeTitle);
+
+            // 3. Tool Upgrade Items
+            Object.entries(UPGRADES).forEach(([key, upgrade]) => {
+                const isPurchased = gameState.upgrades[key];
+                const shopItem = document.createElement('div');
+                shopItem.classList.add('shop-item', 'upgrade-item');
+                
+                const btnText = isPurchased ? 'Purchased' : `Buy ($${upgrade.price})`;
+                
+                shopItem.innerHTML = `
+                    <h3>${upgrade.emoji} ${upgrade.name}</h3>
+                    <p>${upgrade.description}</p>
+                    <button data-buy-upgrade="${key}" ${isPurchased ? 'disabled' : ''}>
+                        ${btnText}
+                    </button>
+                `;
+                shopList.appendChild(shopItem);
+            });
+        }
+
+
+        /** Updates the dashboard (money, day, inventory, weather, and energy). */
         function updateUI() {
             // Dashboard
             document.getElementById('moneyStatus').textContent = `$${gameState.money}`;
             document.getElementById('dayStatus').textContent = gameState.day;
+            
+            // Energy Status
+            document.getElementById('energyText').textContent = `${gameState.energy}/${MAX_ENERGY}`;
+            const energyBar = document.getElementById('energyFill');
+            if (energyBar) {
+                const percentage = (gameState.energy / MAX_ENERGY) * 100;
+                energyBar.style.width = `${percentage}%`;
+                // Change color based on energy level
+                energyBar.style.backgroundColor = percentage > 25 ? 'var(--color-energy-high)' : 'var(--color-energy-low)';
+            }
+
+
+            // Weather
+            const weatherInfo = WEATHER_TYPES[gameState.weather];
+            const weatherElement = document.getElementById('weatherStatus');
+            weatherElement.innerHTML = `${weatherInfo.emoji} <span id="weatherName">${weatherInfo.name}</span>`;
+            weatherElement.style.backgroundColor = weatherInfo.color;
+
 
             // Inventory
             const inventoryList = document.getElementById('inventoryList');
             inventoryList.innerHTML = '';
-            Object.entries(gameState.inventory.seeds).forEach(([seedKey, count]) => {
-                const li = document.createElement('li');
-                li.innerHTML = `${CROPS[seedKey].emoji} ${CROPS[seedKey].name} Seeds: <span>x${count}</span>`;
-                inventoryList.appendChild(li);
+            // Sort keys by crop order in CROPS object
+            Object.keys(CROPS).forEach((seedKey) => {
+                 const count = gameState.inventory.seeds[seedKey] || 0;
+                 const crop = CROPS[seedKey];
+                 const li = document.createElement('li');
+                 li.innerHTML = `${crop.emoji} ${crop.name} Seeds: <span>x${count}</span>`;
+                 li.addEventListener('click', () => {
+                     // Clicking inventory item selects the seed tool
+                     if(count > 0) setActiveTool(seedKey);
+                     else showMessage(`Buy some ${crop.name} seeds first!`, 'danger');
+                 });
+                 inventoryList.appendChild(li);
             });
+
 
             // Tool Buttons
             updateToolButtons();
@@ -722,22 +1040,52 @@
 
         /** Specifically updates the visual state of the tool selection buttons. */
         function updateToolButtons() {
-            document.querySelectorAll('.tool-btn').forEach(btn => {
-                const toolKey = btn.dataset.tool;
-                btn.classList.remove('active');
+            const toolSelection = document.getElementById('toolSelection');
+            toolSelection.innerHTML = ''; // Clear existing buttons
 
-                // Logic for selecting a specific seed for planting
-                if (toolKey === 'seed') {
-                    // If the active tool is one of the seed types, highlight the seed tool button
-                    if (getActiveSeedType()) {
-                        btn.classList.add('active');
-                        // Update the seed button text to show the active seed type
-                        btn.textContent = `${CROPS[gameState.activeTool].emoji} PLANT`;
-                    } else {
-                        btn.textContent = `${TOOLS.seed.emoji} SEED`;
-                    }
-                } else if (toolKey === gameState.activeTool) {
+            // 1. Permanent Tools
+            const tools = ['hoe', 'water', 'harvest'];
+            tools.forEach(toolKey => {
+                const btn = document.createElement('button');
+                btn.classList.add('tool-btn');
+                btn.dataset.tool = toolKey;
+
+                if (toolKey === 'hoe') {
+                    btn.textContent = gameState.upgrades.hoe ? `${UPGRADES.hoe.emoji} TILL (3x3) (-${ENERGY_COST} E)` : `${TOOLS.hoe.emoji} TILL (-${ENERGY_COST} E)`;
+                } else if (toolKey === 'water') {
+                    btn.textContent = gameState.upgrades.water ? `${UPGRADES.water.emoji} WATER (3x3) (-${ENERGY_COST} E)` : `${TOOLS.water.emoji} WATER (-${ENERGY_COST} E)`;
+                } else if (toolKey === 'harvest') {
+                    btn.textContent = `${TOOLS.harvest.emoji} HARVEST (-${ENERGY_COST} E)`;
+                }
+
+                if (toolKey === gameState.activeTool) {
                     btn.classList.add('active');
+                }
+                toolSelection.appendChild(btn);
+            });
+
+            // 2. Seed/Planting Buttons (Only show seeds the player owns)
+            const plantButtonTitle = document.createElement('h3');
+            plantButtonTitle.textContent = "SELECT SEED TO PLANT:";
+            plantButtonTitle.style.cssText = "width: 100%; font-size: 0.75rem; font-family: 'Press Start 2P', cursive; color: var(--color-dirt); margin: 5px 0 0 0;";
+            toolSelection.appendChild(plantButtonTitle);
+
+
+            Object.keys(CROPS).forEach(seedKey => {
+                const count = gameState.inventory.seeds[seedKey] || 0;
+                
+                // Only show seed buttons if the player owns at least one
+                if (count > 0) {
+                    const crop = CROPS[seedKey];
+                    const btn = document.createElement('button');
+                    btn.classList.add('tool-btn');
+                    btn.dataset.tool = seedKey; // Use crop key as tool key
+                    btn.textContent = `${crop.emoji} ${crop.name} (x${count}) (-${ENERGY_COST} E)`;
+                    
+                    if (seedKey === gameState.activeTool) {
+                        btn.classList.add('active');
+                    }
+                    toolSelection.appendChild(btn);
                 }
             });
         }
@@ -764,10 +1112,13 @@
             // Load game state from localStorage or start a new game
             loadGame();
 
+            // Initial UI setup for shop items
+            renderShop();
+
             // Set up main event listeners
             document.getElementById('nextDayBtn').addEventListener('click', advanceDay);
             document.getElementById('newGameBtn').addEventListener('click', () => {
-                // Use a simple prompt/confirm equivalent for confirmation
+                // Custom confirmation box for New Game
                 const confirmation = document.createElement('div');
                 confirmation.style.cssText = 'position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 200; display: flex; justify-content: center; align-items: center;';
                 
@@ -800,27 +1151,16 @@
                 }
             });
 
-            // Shop listener
+            // Shop listener handles both seeds and upgrades
             document.getElementById('shopList').addEventListener('click', (event) => {
-                const buyBtn = event.target.closest('button[data-buy-seed]');
-                if (buyBtn) {
-                    buySeed(buyBtn.dataset.buySeed);
+                const buySeedBtn = event.target.closest('button[data-buy-seed]');
+                const buyUpgradeBtn = event.target.closest('button[data-buy-upgrade]');
+                
+                if (buySeedBtn) {
+                    buySeed(buySeedBtn.dataset.buySeed);
+                } else if (buyUpgradeBtn) {
+                    buyUpgrade(buyUpgradeBtn.dataset.buyUpgrade);
                 }
-            });
-
-            // Initial UI setup for shop items
-            const shopList = document.getElementById('shopList');
-            shopList.innerHTML = '';
-            Object.entries(CROPS).forEach(([key, crop]) => {
-                const shopItem = document.createElement('div');
-                shopItem.classList.add('shop-item');
-                shopItem.innerHTML = `
-                    <h3>${crop.emoji} ${crop.name}</h3>
-                    <p>Growth: ${crop.growthTime} Days</p>
-                    <p>Sell: $${crop.sellPrice}</p>
-                    <button data-buy-seed="${key}">Buy Seed ($${crop.buyPrice})</button>
-                `;
-                shopList.appendChild(shopItem);
             });
         };
     </script>
@@ -832,7 +1172,18 @@
             <div id="title">Pixel Farm Tycoon (Simple)</div>
             <div class="status-bar">
                 <div class="status-item">💰 <span id="moneyStatus">$150</span></div>
+                
+                <!-- ENERGY STATUS -->
+                <div class="status-item" id="energyStatus">
+                    💪 <span id="energyText">100/100</span>
+                    <div id="energyBarContainer">
+                        <div id="energyFill" style="width: 100%;"></div>
+                    </div>
+                </div>
+                <!-- END ENERGY STATUS -->
+                
                 <div class="status-item">☀️ Day <span id="dayStatus">1</span></div>
+                <div class="status-item" id="weatherStatus"></div> <!-- Weather Display -->
             </div>
         </header>
 
@@ -845,17 +1196,40 @@
                 </div>
             </div>
 
-            <!-- SIDEBAR (Tools, Inventory, Shop) -->
+            <!-- SIDEBAR (Tools, Guide, Inventory, Shop) -->
             <div id="sidebar">
+                
+                <!-- HOW TO PLAY GUIDE -->
+                <section>
+                    <h2>📖 How To Play</h2>
+                    <div class="guide-step">
+                        <p><strong>Goal:</strong> Grow crops, sell them for profit, and buy upgrades.</p>
+                        <p><strong>Cost:</strong> All actions cost 10 Energy (💪).</p>
+                    </div>
+                    <div class="guide-step">
+                        <strong>Day 1: Setup</strong>
+                        <ol style="padding-left: 15px; margin: 5px 0;">
+                            <li>Select the ⛏️ **TILL** tool. Click grass tiles to prepare the soil.</li>
+                            <li>Use 🛒 **The Market** to buy more seeds.</li>
+                            <li>Select a seed (e.g., 🥕) and click tilled soil to plant.</li>
+                            <li>Select the 💧 **WATER** tool and click your new seed.</li>
+                        </ol>
+                    </div>
+                    <div class="guide-step">
+                        <strong>Days 2+: Growing</strong>
+                        <ul style="padding-left: 15px; margin: 5px 0; list-style-type: '👉 ';">
+                            <li>Check the weather (🌧️ auto-waters, 🔥 is dangerous!).</li>
+                            <li>Water any crops with a 💧 icon. They **will not grow** if dry!</li>
+                            <li>When crops are fully grown (no progress bar), use the 🧺 **HARVEST** tool to sell them for cash!</li>
+                        </ul>
+                    </div>
+                </section>
+                
                 <!-- TOOL SELECTION -->
                 <section>
                     <h2>Tools & Actions</h2>
                     <div class="tool-selection" id="toolSelection">
-                        <!-- Hoe and other permanent tools -->
-                        <button class="tool-btn active" data-tool="hoe">⛏️ HOE</button>
-                        <button class="tool-btn" data-tool="seed">🌱 SEED</button>
-                        <button class="tool-btn" data-tool="water">💧 WATER</button>
-                        <button class="tool-btn" data-tool="harvest">🧺 HARVEST</button>
+                        <!-- Tools and seed buttons rendered here by JavaScript -->
                     </div>
                 </section>
 
@@ -869,9 +1243,9 @@
 
                 <!-- SHOP -->
                 <section>
-                    <h2>The Seed Shop</h2>
+                    <h2>🛒 The Market</h2>
                     <div class="shop-list" id="shopList">
-                        <!-- Shop items rendered by JS -->
+                        <!-- Shop items and upgrades rendered by JS -->
                     </div>
                 </section>
             </div>
@@ -881,7 +1255,7 @@
         <footer>
             <button id="newGameBtn">START NEW GAME</button>
             <div id="statusMessage" style="transition: all 0.5s; font-family: 'Press Start 2P', cursive; font-size: 0.6rem; padding: 5px 10px; border-radius: 6px;"></div>
-            <button id="nextDayBtn">NEXT DAY ➡️</button>
+            <button id="nextDayBtn">REST & NEXT DAY ➡️</button>
         </footer>
     </div>
 </body>
